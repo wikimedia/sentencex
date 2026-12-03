@@ -25,7 +25,10 @@ pub struct SentenceBoundary<'a> {
 }
 
 pub fn language_factory(language_code: &str) -> Box<dyn Language> {
-    let mut current_code = language_code;
+    // The table uses lowercase, hyphenated codes. Accept BCP 47 spellings such
+    // as "de-DE", "pt_BR" or "DE" too.
+    let normalized_code = language_code.trim().to_ascii_lowercase().replace('_', "-");
+    let mut current_code = normalized_code.as_str();
     let mut visited = FxHashSet::default();
 
     loop {
@@ -75,6 +78,12 @@ pub fn language_factory(language_code: &str) -> Box<dyn Language> {
                             break;
                         }
                     }
+                } else if let Some((base, _)) = current_code.rsplit_once('-')
+                    && !base.is_empty()
+                {
+                    // Drop the last subtag ("de-ch-1996" -> "de-ch" -> "de"), as in
+                    // RFC 4647 lookup, before falling back to English.
+                    current_code = base;
                 } else {
                     current_code = "en"; // Default to English if no fallbacks are found
                 }
