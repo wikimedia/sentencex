@@ -13,10 +13,12 @@ static TURKISH_ABBREVIATIONS: LazyLock<FxHashSet<String>> =
     LazyLock::new(|| parse_lowercase_word_list([include_str!("./abbrev/tr.txt")]));
 
 // Turkish writes ordinals as a digit and a period ("3. taksit", "15. yüzyıl"),
-// so a lowercase word after a period continues the sentence. The base check
-// covers only ASCII a-z; this adds the Turkish lowercase letters.
+// so a lowercase word after a period and a space continues the sentence,
+// including words that start with a Turkish letter (ç, ğ, ı, ö, ş, ü). A digit
+// continues only right after the period ("1.250"): after a space it starts a
+// new sentence ("Toplam 3 taksit var. 2 tanesi ödendi.").
 static TURKISH_CONTINUE_REGEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\W*[0-9a-zçğıöşüâîû]").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?:[0-9]|\W*[a-zçğıöşüâîû])").unwrap());
 
 static TURKISH_ELLIPSIS_CONTINUE_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s+[0-9a-zçğıöşüâîû]").unwrap());

@@ -1,6 +1,7 @@
 // Turkish abbreviations that are written with a period and are rarely the
 // last word of a sentence. Words that are also common Turkish words when
-// written in full (kat, av, ad, can) are left out on purpose.
+// written in full (kat, av, ad, can) are left out on purpose, and so is "sn",
+// which is both "Sayın" and "saniye" ("30 sn. Sonra tekrar deneyin.").
 // Lookup is case-insensitive; entries are the part before the period.
 
 // Addresses
@@ -24,7 +25,6 @@ hz
 op
 öğr
 prof
-sn
 uzm
 yrd
 

@@ -58,6 +58,17 @@ Bu yıl kazananların sayısı 12. Geçen yıl 9 kişiydi.
 Bu yıl kazananların sayısı 12.
 Geçen yıl 9 kişiydi.
 ===
+# A sentence that starts with a number after a space is a new sentence.
+Toplam 3 taksit var. 2 tanesi ödendi.
+---
+Toplam 3 taksit var.
+2 tanesi ödendi.
+===
+Borcunuz 1.250,50 TL. 300 TL'si gecikmiş.
+---
+Borcunuz 1.250,50 TL.
+300 TL'si gecikmiş.
+===
 # Address abbreviations.
 Kartınızı Atatürk Cad. No. 5 adresine gönderiyoruz. Doğru mu?
 ---
@@ -74,9 +85,15 @@ Prof. Dr. Ayşe Yılmaz ve Doç. Dr. Mehmet Kaya konuştu. Toplantı bitti.
 Prof. Dr. Ayşe Yılmaz ve Doç. Dr. Mehmet Kaya konuştu.
 Toplantı bitti.
 ===
-Sn. Demir, Uzm. Dr. Ali Öz sizi arayacak.
+Ayşe Hanım, Uzm. Dr. Ali Öz sizi arayacak.
 ---
-Sn. Demir, Uzm. Dr. Ali Öz sizi arayacak.
+Ayşe Hanım, Uzm. Dr. Ali Öz sizi arayacak.
+===
+# "sn." means both "Sayın" and "saniye", so it is not an abbreviation here.
+Bekleme süresi 30 sn. Sonra tekrar deneyin.
+---
+Bekleme süresi 30 sn.
+Sonra tekrar deneyin.
 ===
 # Running-text abbreviations.
 Elma, armut vb. meyveler ile süt, peynir vs. ürünler alındı.
