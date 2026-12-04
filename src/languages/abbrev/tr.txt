@@ -1,0 +1,42 @@
+// Turkish abbreviations that are written with a period and are rarely the
+// last word of a sentence. Words that are also common Turkish words when
+// written in full (kat, av, ad, can) are left out on purpose, and so is "sn",
+// which is both "Sayın" and "saniye" ("30 sn. Sonra tekrar deneyin.").
+// Lookup is case-insensitive; entries are the part before the period.
+
+// Addresses
+apt
+bul
+blv
+cad
+cd
+mah
+mh
+no
+sok
+sk
+
+// Titles and ranks
+arş
+doç
+dr
+gör
+hz
+op
+öğr
+prof
+uzm
+yrd
+
+// Running text. These are followed by a reference that may be capitalised
+// ("bkz. Ek 2"). "vb." and "vs." are left out: inside a sentence a lowercase
+// word follows them, which already continues the sentence, and when a
+// capitalised word follows they usually end it.
+bkz
+krş
+örn
+
+// Contact and companies
+ltd
+tel
+tic
