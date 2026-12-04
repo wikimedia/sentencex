@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.0.37 - 2026-12-04
+
+## Added
+- Add Turkish: ordinals and abbreviations do not end a sentence (#90)
+- Resolve BCP 47 codes with a region or other subtag to the base language (#91)
+
 ## 1.0.36 - 2026-11-28
 
 ### Bug Fixes

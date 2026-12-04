@@ -1,6 +1,6 @@
 {
   "name": "sentencex",
-  "version": "1.0.36",
+  "version": "1.0.37",
   "description": "sentence segmentation library",
   "type": "module",
   "main": "index.cjs",
