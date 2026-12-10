@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.0.38 - 2026-12-10
+
+- Armenian: don't end a sentence at the exclamation mark (#92)
+
 ## 1.0.37 - 2026-12-04
 
 ## Added
