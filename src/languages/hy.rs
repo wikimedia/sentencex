@@ -15,7 +15,7 @@ static ARMENIAN_SENTENCE_BREAK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
         .iter()
         .filter(|&&c| c != '.')
         .collect();
-    let pattern = format!("[{hy_terminators};։՜:]+");
+    let pattern = format!("[{hy_terminators};։:]+");
     Regex::new(&pattern).unwrap()
 });
 
