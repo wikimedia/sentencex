@@ -113,10 +113,22 @@ pub const QUOTE_PAIRS: &[QuotePair] = &[
         close: "」",
         ambiguous: false,
     },
+    QuotePair {
+        open: "『",
+        close: "』",
+        ambiguous: false,
+    },
+    QuotePair {
+        open: "〈",
+        close: "〉",
+        ambiguous: false,
+    },
 ];
 
-pub static PARENS_REGEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\(（<{\[](?:[^\)\]}>）]|\\[\)\]}>）])*[\)\]}>）]").unwrap());
+pub static PARENS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\(（<{\[［【〔〖](?:[^\)\]}>）］】〕〗]|\\[\)\]}>）］】〕〗])*[\)\]}>）］】〕〗]")
+        .unwrap()
+});
 
 pub static EMAIL_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}").unwrap());
