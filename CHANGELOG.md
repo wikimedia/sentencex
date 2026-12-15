@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.0.39 - 2026-12-15
+
+- Recognize Indian title and currency abbreviations; fix Tamil vowel signs (#94)
+- Keep 』, 〉 and full-width closing brackets with their sentence (#93)
+
 ## 1.0.38 - 2026-12-10
 
 - Armenian: don't end a sentence at the exclamation mark (#92)
