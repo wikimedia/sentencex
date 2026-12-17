@@ -13,3 +13,13 @@ Afkorting aanw. vnw.
 ---
 Afkorting aanw. vnw.
 ===
+Wij zijn open tot 18 uur. 's Avonds zijn we gesloten.
+---
+Wij zijn open tot 18 uur.
+'s Avonds zijn we gesloten.
+===
+De winkel is dicht. ’t Is zondag.
+---
+De winkel is dicht.
+’t Is zondag.
+===
