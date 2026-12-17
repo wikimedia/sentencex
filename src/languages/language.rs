@@ -142,6 +142,27 @@ fn starts_with_initial(s: &str) -> bool {
         && chars.next().is_none_or(char::is_whitespace)
 }
 
+/// If `boundary` sits at a markdown emphasis closer, e.g., the `**` in `**Step 1.** Open`, advance past it and the
+/// whitespace after it, so the closer ends the sentence it closes. A run of `*` or `_` counts as a closer only when
+/// it touches the text before it and whitespace or the end of the paragraph follows it, so a `* ` bullet does not.
+fn extend_past_emphasis_closer(paragraph: &str, boundary: usize) -> usize {
+    let rest = &paragraph[boundary..];
+    let after_emphasis = rest.trim_start_matches(['*', '_']);
+    let touches_text = paragraph[..boundary]
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace());
+    let ends_word = after_emphasis
+        .chars()
+        .next()
+        .is_none_or(char::is_whitespace);
+    if after_emphasis.len() == rest.len() || !touches_text || !ends_word {
+        return boundary;
+    }
+
+    paragraph.len() - after_emphasis.trim_start().len()
+}
+
 /// Push `boundary` only if it advances past the last recorded position.
 /// Assumes the caller is passing a non empty list of boundaries.
 fn push_if_increasing(boundaries: &mut Vec<usize>, boundary: usize) {
@@ -427,6 +448,7 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
         };
 
         if let Some(break_at) = break_at {
+            let break_at = extend_past_emphasis_closer(paragraph, break_at);
             push_if_increasing(sentence_boundaries, break_at);
         }
     }
@@ -550,7 +572,7 @@ pub fn continues_after_boundary(text: &str, months: &[&str]) -> bool {
         .split_whitespace()
         .next()
         .unwrap_or("")
-        .trim_matches(['.', '!', '?', '…', ',', ';', ':', ')']);
+        .trim_matches(['.', '!', '?', '…', ',', ';', ':', ')', '*', '_']);
 
     if next_word.is_empty() {
         return false;

@@ -4,6 +4,34 @@
 # Expected segments (one per line)
 # ===
 
+**Step 1.** Open the app. **Step 2.** Tap Settings.
+---
+**Step 1.**
+Open the app.
+**Step 2.**
+Tap Settings.
+===
+_Tip._ Save often.
+---
+_Tip._
+Save often.
+===
+He said **"stop."** Then he left.
+---
+He said **"stop."**
+Then he left.
+===
+* First item.
+* Second item.
+---
+* First item.
+* Second item.
+===
+The result is 2 * 3. That is six.
+---
+The result is 2 * 3.
+That is six.
+===
 This is a test. This is only a test.
 ---
 This is a test.
