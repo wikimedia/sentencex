@@ -7,9 +7,9 @@ use std::sync::LazyLock;
 
 use crate::constants::QUOTE_CLOSERS_BY_LEN;
 use crate::constants::QUOTE_PAIRS;
-use crate::constants::QUOTES_REGEX;
 use crate::constants::QuotePair;
 use crate::constants::SPACE_AFTER_SEPARATOR;
+use crate::constants::quote_matches;
 
 use super::language::{Language, NonListRegion, SkippableRange, SkippableRangeType};
 
@@ -82,11 +82,11 @@ pub(crate) fn collect_quote_ranges(text: &str, out: &mut Vec<SkippableRange>) {
 
 /// Append every `QUOTES_REGEX` match in `text` as a quote range.
 fn append_regex_quote_pairs(text: &str, out: &mut Vec<SkippableRange>) {
-    for mat in QUOTES_REGEX.find_iter(text) {
-        let pair = identify_quote_pair(&text[mat.start()..])
+    for (start, end) in quote_matches(text) {
+        let pair = identify_quote_pair(&text[start..])
             .expect("QUOTES_REGEX match must start with a known pair opener");
 
-        out.push(SkippableRange::new_quote(mat.start(), mat.end(), pair));
+        out.push(SkippableRange::new_quote(start, end, pair));
     }
 }
 
@@ -132,7 +132,7 @@ fn scan_unambiguous_quotes(text: &str, out: &mut Vec<SkippableRange>) {
         };
 
         let content_start = opener + pair.open.len();
-        match text[content_start..].find(pair.close) {
+        match memchr::memmem::find(&text.as_bytes()[content_start..], pair.close.as_bytes()) {
             Some(off) => {
                 let end = content_start + off + pair.close.len();
                 out.push(SkippableRange::new_quote(opener, end, pair));
@@ -149,22 +149,22 @@ pub(crate) fn is_symmetric_quote_range(range: &SkippableRange) -> bool {
     range.quote_pair.is_some_and(|p| p.open == p.close)
 }
 
-/// Last symmetric quote token's whole paragraph count parity.
+/// Whole paragraph count parity of each symmetric quote token seen so far.
+/// A paragraph can hold ranges of several symmetric tokens in any order, e.g., `"…"`, `''…''`, `"…"`.
+/// Keeping only the last token would count the paragraph again at each change of token.
 #[derive(Default)]
 struct ParityCache {
-    last: Option<(&'static str, bool)>,
+    seen: Vec<(&'static str, bool)>,
 }
 
 impl ParityCache {
     fn token_count_is_odd(&mut self, paragraph: &str, token: &'static str) -> bool {
-        if let Some((seen, odd)) = self.last
-            && seen == token
-        {
+        if let Some(&(_, odd)) = self.seen.iter().find(|(seen, _)| *seen == token) {
             return odd;
         }
 
-        let odd = paragraph.matches(token).count() % 2 == 1;
-        self.last = Some((token, odd));
+        let odd = memchr::memmem::find_iter(paragraph.as_bytes(), token).count() % 2 == 1;
+        self.seen.push((token, odd));
 
         odd
     }
@@ -239,9 +239,32 @@ pub(crate) fn peel_leading_symmetric_quote(s: &str) -> &str {
 }
 
 /// True when `idx` lies inside an existing quote `SkippableRange`.
-fn is_in_quote_range(ranges: &[SkippableRange], idx: usize) -> bool {
-    let pos = ranges.partition_point(|r| r.start <= idx);
-    ranges[..pos].iter().any(|r| r.is_quote() && idx < r.end)
+/// Answers "does a quote range in `ranges[..pos]` end after `idx`?" without scanning `ranges[..pos]`.
+/// Keeps the running maximum of the quote range ends, in `ranges` order. A paragraph can hold
+/// thousands of quote ranges (HTML attribute values, for example), and a scan for each candidate
+/// made the paragraph's cost grow with the square of its length.
+/// The callers only append to `ranges` while an index is in use, so the index grows with them.
+#[derive(Default)]
+pub(crate) struct QuoteRangeEnds {
+    max_end: Vec<usize>,
+}
+
+impl QuoteRangeEnds {
+    /// True when `idx` lies inside an existing quote `SkippableRange`.
+    fn covers(&mut self, ranges: &[SkippableRange], idx: usize) -> bool {
+        debug_assert!(self.max_end.len() <= ranges.len());
+
+        let mut max_end = self.max_end.last().copied().unwrap_or(0);
+        for range in &ranges[self.max_end.len()..] {
+            if range.is_quote() {
+                max_end = max_end.max(range.end);
+            }
+            self.max_end.push(max_end);
+        }
+
+        let pos = ranges.partition_point(|r| r.start <= idx);
+        pos > 0 && idx < self.max_end[pos - 1]
+    }
 }
 
 /// Chars immediately before `idx` and immediately after `idx + token.len()`.
@@ -260,8 +283,14 @@ fn is_contraction_quote(text: &str, idx: usize, token: &str) -> bool {
     prev.is_some_and(|c| c.is_alphanumeric()) && next.is_some_and(|c| c.is_alphanumeric())
 }
 
-fn is_quote_candidate(text: &str, idx: usize, token: &str, ranges: &[SkippableRange]) -> bool {
-    !is_in_quote_range(ranges, idx) && !is_contraction_quote(text, idx, token)
+fn is_quote_candidate(
+    text: &str,
+    idx: usize,
+    token: &str,
+    ranges: &[SkippableRange],
+    quote_ends: &mut QuoteRangeEnds,
+) -> bool {
+    !quote_ends.covers(ranges, idx) && !is_contraction_quote(text, idx, token)
 }
 
 /// True when `'` or `` ` `` at `idx` is preceded by start of text or whitespace and followed by whitespace.
@@ -288,16 +317,16 @@ fn candidate_opens_clean_span(
     idx: usize,
     token: &str,
     ranges: &[SkippableRange],
+    quote_ends: &mut QuoteRangeEnds,
 ) -> bool {
     if !is_opener_shape(text, idx, token) {
         return false;
     }
 
     let content_start = idx + token.len();
-    text[content_start..]
-        .match_indices(token)
-        .map(|(rel, _)| content_start + rel)
-        .find(|&y| is_quote_candidate(text, y, token, ranges))
+    memchr::memmem::find_iter(&text.as_bytes()[content_start..], token)
+        .map(|rel| content_start + rel)
+        .find(|&y| is_quote_candidate(text, y, token, ranges, quote_ends))
         .is_some_and(|y| !has_possible_inline_sentence_break(&text[content_start..y]))
 }
 
@@ -309,6 +338,7 @@ fn quote_candidates_should_pair(
     closer: usize,
     token: &str,
     ranges: &[SkippableRange],
+    quote_ends: &mut QuoteRangeEnds,
 ) -> bool {
     if !is_opener_shape(text, opener, token) {
         return false;
@@ -318,7 +348,7 @@ fn quote_candidates_should_pair(
     let back_to_back = starts_new_utterance(text, closer + token.len())
         && has_possible_inline_sentence_break(span);
 
-    !back_to_back || !candidate_opens_clean_span(text, closer, token, ranges)
+    !back_to_back || !candidate_opens_clean_span(text, closer, token, ranges, quote_ends)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -409,13 +439,14 @@ fn append_space_padded_quote_pairs(text: &str, ranges: &mut Vec<SkippableRange>)
         }
 
         let mut pending: Option<usize> = None;
+        let mut quote_ends = QuoteRangeEnds::default();
         for (idx, _) in text.match_indices(token) {
-            if !is_quote_candidate(text, idx, token, ranges) {
+            if !is_quote_candidate(text, idx, token, ranges, &mut quote_ends) {
                 continue;
             }
 
             if let Some(opener) = pending
-                && quote_candidates_should_pair(text, opener, idx, token, ranges)
+                && quote_candidates_should_pair(text, opener, idx, token, ranges, &mut quote_ends)
             {
                 let end = idx + token.len();
                 ranges.push(SkippableRange::new_quote(opener, end, pair));
@@ -482,11 +513,11 @@ impl OrphanCloserPositions {
         if self.token != Some(token) {
             self.positions.clear();
 
+            let mut quote_ends = QuoteRangeEnds::default();
             self.positions.extend(
-                paragraph
-                    .match_indices(token)
-                    .map(|(idx, _)| idx)
-                    .filter(|&idx| is_quote_candidate(paragraph, idx, token, ranges)),
+                memchr::memmem::find_iter(paragraph.as_bytes(), token).filter(|&idx| {
+                    is_quote_candidate(paragraph, idx, token, ranges, &mut quote_ends)
+                }),
             );
 
             self.token = Some(token);
@@ -499,8 +530,8 @@ impl OrphanCloserPositions {
 
 /// True when some skippable range starts exactly at `boundary`.
 fn range_starts_at(ranges: &[SkippableRange], boundary: usize, region: NonListRegion) -> bool {
-    // Binary search when the list is large
-    if !region.binary_search {
+    // Binary search when the list is large and sorted. Overlaps do not matter for a start.
+    if !region.binary_search && region.max_end.is_empty() {
         return ranges.iter().any(|r| r.start == boundary);
     }
 
