@@ -1,5 +1,6 @@
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 pub const ROMAN_NUMERALS: [&str; 20] = [
@@ -160,7 +161,15 @@ fn escape_for_char_class(s: &str) -> String {
     out
 }
 
-pub static QUOTES_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+pub static QUOTES_REGEX: LazyLock<Regex> = LazyLock::new(|| build_quotes_regex(r"\b", r"\B"));
+
+/// `QUOTES_REGEX` with ASCII word boundaries, for `quote_matches`. Unicode `\b` and `\B` keep the
+/// regex off its fast DFA on any text with a non-ASCII character, which made quote detection the
+/// slowest step on long Markdown (about 1 µs a byte).
+static QUOTES_REGEX_ASCII_WORDS: LazyLock<Regex> =
+    LazyLock::new(|| build_quotes_regex(r"(?-u:\b)", r"(?-u:\B)"));
+
+fn build_quotes_regex(word_boundary: &str, not_word_boundary: &str) -> Regex {
     let mut patterns: Vec<String> = QUOTE_PAIRS
         .iter()
         .map(|p| {
@@ -170,7 +179,9 @@ pub static QUOTES_REGEX: LazyLock<Regex> = LazyLock::new(|| {
                 // `close_in_class` uses char-class-aware escaping;
                 // `regex::escape` is not contracted safe inside `[...]`.
                 let close_in_class = escape_for_char_class(p.close);
-                format!(r"\B{open}\b(?s:.*?[^\s{close_in_class}]){close}\B")
+                format!(
+                    r"{not_word_boundary}{open}{word_boundary}(?s:.*?[^\s{close_in_class}]){close}{not_word_boundary}"
+                )
             } else {
                 format!(r"{open}(?s:.*?){close}")
             }
@@ -192,7 +203,52 @@ pub static QUOTES_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     }
 
     Regex::new(&patterns.join("|")).unwrap()
-});
+}
+
+/// True for a character of a `QUOTE_PAIRS` delimiter.
+fn is_quote_delimiter_char(c: char) -> bool {
+    QUOTE_PAIRS
+        .iter()
+        .any(|p| p.open.contains(c) || p.close.contains(c))
+}
+
+/// `text` with each non-ASCII character other than a quote delimiter replaced by ASCII
+/// characters of the same byte length and the same class for `QUOTES_REGEX`: `a`s for a word
+/// character, spaces for whitespace, `~`s for anything else. Byte offsets are unchanged, and
+/// ASCII word boundaries in the copy fall where Unicode word boundaries fall in `text`.
+fn ascii_word_view(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+
+    let mut view = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() || is_quote_delimiter_char(c) {
+            view.push(c);
+            continue;
+        }
+
+        let fill = if c.is_whitespace() {
+            ' '
+        } else if regex_syntax::is_word_character(c) {
+            'a'
+        } else {
+            '~'
+        };
+        view.extend(std::iter::repeat_n(fill, c.len_utf8()));
+    }
+    Cow::Owned(view)
+}
+
+/// The `(start, end)` byte offsets of every `QUOTES_REGEX` match in `text`, the same as
+/// `QUOTES_REGEX.find_iter(text)` gives.
+pub(crate) fn quote_matches(text: &str) -> Vec<(usize, usize)> {
+    let view = ascii_word_view(text);
+    QUOTES_REGEX_ASCII_WORDS
+        .find_iter(&view)
+        .map(|m| (m.start(), m.end()))
+        .collect()
+}
 
 pub const EXCLAMATION_WORDS: [&str; 17] = [
     "!Xũ",
@@ -391,6 +447,44 @@ pub fn is_sentence_terminator(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// `quote_matches` gives what `QUOTES_REGEX.find_iter` gives, on random text that mixes ASCII,
+    /// every quote delimiter, and non-ASCII word characters, marks, digits, connectors,
+    /// whitespace and punctuation next to them.
+    #[test]
+    fn quote_matches_equals_unicode_regex_on_random_text() {
+        let mut alphabet: Vec<char> = "ab Z9_ .,!?\n\t-()'`\"".chars().collect();
+        for pair in QUOTE_PAIRS {
+            alphabet.extend(pair.open.chars());
+            alphabet.extend(pair.close.chars());
+        }
+        // é, CJK, combining acute, Arabic-Indic three, undertie, nbsp, ideographic space,
+        // em dash, ellipsis, emoji, zero width joiner, Greek, Cyrillic.
+        alphabet.extend([
+            'é', '中', '\u{301}', '٣', '‿', '\u{a0}', '\u{3000}', '—', '…', '😀', '\u{200d}', 'λ',
+            'ж',
+        ]);
+
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+
+        for _ in 0..200_000 {
+            let len = (next() % 40) as usize;
+            let text: String = (0..len)
+                .map(|_| alphabet[(next() % alphabet.len() as u64) as usize])
+                .collect();
+            let expected: Vec<(usize, usize)> = QUOTES_REGEX
+                .find_iter(&text)
+                .map(|m| (m.start(), m.end()))
+                .collect();
+            assert_eq!(quote_matches(&text), expected, "text: {text:?}");
+        }
+    }
+
     use super::*;
 
     #[test]

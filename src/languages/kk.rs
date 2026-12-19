@@ -21,6 +21,10 @@ impl Language for Kazakh {
         &KAZAKH_ABBREVIATIONS
     }
 
+    fn last_word_rule(&self) -> super::language::LastWordRule {
+        super::language::LastWordRule::LastNonEmpty
+    }
+
     fn get_last_word<'a>(&self, text: &'a str) -> &'a str {
         text.split(|c: char| c.is_whitespace() || c == '.')
             .rfind(|word| !word.is_empty())

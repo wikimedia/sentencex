@@ -14,23 +14,30 @@ impl Language for Italian {
         &ITALIAN_ABBREVIATIONS
     }
 
+    /// The last word, after an elided article: `dell'U.E.` gives `E`, `l'avv` gives `avv`.
+    /// Scans back from the end only, so the cost does not depend on the length of `text`.
+    fn last_word_rule(&self) -> super::language::LastWordRule {
+        super::language::LastWordRule::AfterElision
+    }
+
     fn get_last_word<'a>(&self, text: &'a str) -> &'a str {
-        let words: Vec<&str> = text
-            .split(|c: char| c.is_whitespace() || c == '.')
-            .collect();
+        let last_word = text
+            .rsplit(|c: char| c.is_whitespace() || c == '.')
+            .next()
+            .expect("str::rsplit always yields at least one element");
 
-        if words.is_empty() {
-            return "";
-        }
-
-        let last_word = words[words.len() - 1];
-        let parts: Vec<&str> = last_word.split("l'").collect();
-        parts.last().unwrap_or(&"")
+        last_word
+            .rsplit("l'")
+            .next()
+            .expect("str::rsplit always yields at least one element")
     }
 
     fn continue_in_next_word(&self, text_after_boundary: &str) -> bool {
-        let regex = regex::Regex::new(r"^[0-9a-z]").unwrap();
-        regex.is_match(text_after_boundary)
+        // `^[0-9a-z]`, without compiling a regex at each terminator.
+        text_after_boundary
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
     }
 }
 

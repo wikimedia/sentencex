@@ -328,6 +328,7 @@ struct ParagraphScratch {
     sentence_boundaries: Vec<usize>,
     matches: Vec<(usize, usize)>,
     skippable_ranges: Vec<SkippableRange>,
+    range_max_end: Vec<usize>,
     orphan_closers: OrphanCloserPositions,
 }
 
@@ -337,6 +338,7 @@ impl ParagraphScratch {
             sentence_boundaries: Vec::with_capacity(capacity),
             matches: Vec::with_capacity(capacity),
             skippable_ranges: Vec::with_capacity(capacity),
+            range_max_end: Vec::new(),
             orphan_closers: OrphanCloserPositions::default(),
         }
     }
@@ -408,10 +410,13 @@ fn push_paragraph_sentences<'a>(
 /// `len` is the number of skippable ranges.
 /// `binary_search` is whether to use binary search when searching in the ranges, i.e., is there enough data to
 /// justify the overhead of binary search.
+/// `max_end` is the running maximum of the ranges' ends, in order, when the region is sorted by
+/// start and large enough for binary search, and empty otherwise.
 #[derive(Clone, Copy)]
-pub(crate) struct NonListRegion {
+pub(crate) struct NonListRegion<'a> {
     pub(crate) len: usize,
     pub(crate) binary_search: bool,
+    pub(crate) max_end: &'a [usize],
 }
 
 /// Minimum number of ranges required before it's worth while to use binary search (rather than a linear scan).
@@ -428,6 +433,7 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
         sentence_boundaries,
         matches,
         skippable_ranges,
+        range_max_end,
         orphan_closers,
     } = scratch;
 
@@ -440,16 +446,28 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
     lang.get_skippable_ranges(paragraph, skippable_ranges);
 
     let non_list_len = skippable_ranges.len();
+    range_max_end.clear();
+    if non_list_len > BINARY_SEARCH_MIN_RANGES && skippable_ranges.is_sorted_by_key(|r| r.start) {
+        let mut max_end = 0;
+        range_max_end.extend(skippable_ranges.iter().map(|r| {
+            max_end = max_end.max(r.end);
+            max_end
+        }));
+    }
     let non_list_region = NonListRegion {
         len: non_list_len,
         binary_search: non_list_len > BINARY_SEARCH_MIN_RANGES && !ranges_overlap(skippable_ranges),
+        max_end: range_max_end,
     };
 
     let list_starts = super::list_markers::detect_list_items(paragraph);
     add_list_item_ranges(skippable_ranges, &list_starts, paragraph.len());
 
+    let mut last_words = LastWordScan::default();
     for &(match_start, match_end) in matches.iter() {
-        let Some(boundary) = lang.find_boundary(paragraph, match_start, match_end) else {
+        let known = last_words.advance(paragraph, match_start);
+        let Some(boundary) = lang.find_boundary_known(paragraph, known, match_start, match_end)
+        else {
             continue;
         };
 
@@ -484,6 +502,154 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
     if *sentence_boundaries.last().unwrap() != paragraph.len() {
         sentence_boundaries.push(paragraph.len());
     }
+}
+
+/// How a language's `get_last_word` picks the word before a terminator. `find_boundary_known`
+/// takes that word from a forward scan of the paragraph for the rules it knows, and calls
+/// `get_last_word` for `Custom`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastWordRule {
+    /// The default `get_last_word`: after the last whitespace, `.` or `/` of the text without its
+    /// trailing whitespace.
+    Default,
+    /// After the last whitespace or `.`, then after the last `l'` (Italian elision).
+    AfterElision,
+    /// The last non-empty run between whitespace and `.` (Kazakh).
+    LastNonEmpty,
+    /// A language's own `get_last_word`, which the scan does not know.
+    Custom,
+}
+
+/// The last word before each terminator of a paragraph, found in one forward pass.
+///
+/// `get_last_word` scans back from a terminator to the previous separator. In a long run with no
+/// whitespace (CJK text, encoded data) that is the whole run, again for each terminator, so the cost
+/// of a paragraph grew with the square of its length. For `text[..upto]` the scan keeps the word of
+/// each `LastWordRule`, and `floor`: the end of the last whitespace before the last character that is
+/// neither whitespace nor `.`. A `get_last_word` that splits on whitespace and returns neither a
+/// word that ends in whitespace nor one that is all `.` gives the same result on `head[floor..]` as
+/// on `head`, so `Custom` scans from there.
+#[derive(Default)]
+struct LastWordScan {
+    scanned: usize,
+    prev: Option<char>,
+    space_end: usize,
+    floor: usize,
+    // Default rule: end of the last whitespace, `.` or `/`, and the word.
+    separator_end: usize,
+    default_word: (usize, usize),
+    // AfterElision rule: end of the last whitespace or `.`, and of the last `l'` after it.
+    dot_or_space_end: usize,
+    elision_end: usize,
+    // LastNonEmpty rule: the last run of characters other than whitespace and `.`.
+    run_start: usize,
+    run: (usize, usize),
+}
+
+/// The last word of `text[..upto]` under each rule.
+#[derive(Debug, Clone, Copy)]
+pub struct KnownLastWords {
+    floor: usize,
+    default_word: (usize, usize),
+    after_elision: (usize, usize),
+    last_non_empty: (usize, usize),
+}
+
+impl KnownLastWords {
+    fn word<'a>(&self, head: &'a str, rule: LastWordRule) -> Option<&'a str> {
+        let (start, end) = match rule {
+            LastWordRule::Default => self.default_word,
+            LastWordRule::AfterElision => self.after_elision,
+            LastWordRule::LastNonEmpty => self.last_non_empty,
+            LastWordRule::Custom => return None,
+        };
+        Some(&head[start..end])
+    }
+}
+
+impl LastWordScan {
+    fn step(&mut self, c: char, c_start: usize, c_end: usize, is_space: bool) {
+        if is_space || c == '.' {
+            self.dot_or_space_end = c_end;
+            self.elision_end = c_end;
+        } else if c == '\'' && self.prev == Some('l') && c_start > self.dot_or_space_end {
+            self.elision_end = c_end;
+        }
+
+        if is_space {
+            self.space_end = c_end;
+            self.separator_end = c_end;
+        } else {
+            if c == '.' || c == '/' {
+                self.separator_end = c_end;
+            }
+            if c != '.' {
+                self.floor = self.space_end;
+                if self.prev.is_none_or(|p| p.is_whitespace() || p == '.') {
+                    self.run_start = c_start;
+                }
+                self.run = (self.run_start, c_end);
+            }
+            self.default_word = (self.separator_end, c_end);
+        }
+
+        self.prev = Some(c);
+    }
+
+    /// The words for `text[..upto]`. Offsets come in increasing order; an earlier one gives `None`,
+    /// and the caller then calls `get_last_word` as before.
+    fn advance(&mut self, text: &str, upto: usize) -> Option<KnownLastWords> {
+        if upto < self.scanned {
+            return None;
+        }
+
+        let bytes = text.as_bytes();
+        let mut i = self.scanned;
+        while i < upto {
+            // ASCII bytes are classified without decoding; `char::is_whitespace` on ASCII is
+            // `\t`..=`\r` and space.
+            let (c, c_len, is_space) = match bytes[i] {
+                b if b.is_ascii() => (b as char, 1, matches!(b, b'\t'..=b'\r' | b' ')),
+                _ => {
+                    let c = text[i..].chars().next().expect("i is a char boundary");
+                    (c, c.len_utf8(), c.is_whitespace())
+                }
+            };
+            self.step(c, i, i + c_len, is_space);
+            i += c_len;
+            if is_plain_ascii(bytes[i - 1]) {
+                // The rest of a run of plain ASCII bytes only moves the ends of the words.
+                let run_end = i + bytes[i..upto]
+                    .iter()
+                    .position(|&b| !is_plain_ascii(b))
+                    .unwrap_or(upto - i);
+                if run_end > i {
+                    i = run_end;
+                    self.run.1 = i;
+                    self.default_word.1 = i;
+                    self.prev = Some(bytes[i - 1] as char);
+                }
+            }
+        }
+
+        self.scanned = upto;
+        let tail = (upto, upto);
+        Some(KnownLastWords {
+            floor: self.floor,
+            default_word: if self.default_word.1 == 0 {
+                tail
+            } else {
+                self.default_word
+            },
+            after_elision: (self.elision_end, upto),
+            last_non_empty: self.run,
+        })
+    }
+}
+
+/// An ASCII byte that `LastWordScan::step` treats as part of a word: not whitespace, `.`, `/` or `'`.
+fn is_plain_ascii(b: u8) -> bool {
+    b.is_ascii() && !matches!(b, b'\t'..=b'\r' | b' ' | b'.' | b'/' | b'\'')
 }
 
 /// True iff a range overlaps another one.
@@ -539,6 +705,18 @@ fn containing_range<'r, L: Language + ?Sized>(
 
     if region.binary_search {
         select_containing_binary(ranges, region.len, boundary, is_break)
+    } else if !region.max_end.is_empty() {
+        // Sorted but overlapping, as in HTML with nested quotes and brackets. The first range that
+        // contains `boundary` starts before it, so it is in `ranges[..pos]`, and it is the first one
+        // there whose end is after `boundary`: where the running maximum of the ends first passes
+        // `boundary`. The scan of the ranges before it is skipped; the rest is as before.
+        // Ranges in `ranges[pos..region.len]` start at or after `boundary` and cannot contain it.
+        let pos = ranges[..region.len].partition_point(|r| r.start < boundary);
+        let first = region.max_end[..pos].partition_point(|&end| end <= boundary);
+        ranges[first..pos]
+            .iter()
+            .find(|&r| is_break(r))
+            .or_else(|| ranges[region.len..].iter().find(|&r| is_break(r)))
     } else {
         ranges.iter().find(|&r| is_break(r))
     }
@@ -1114,6 +1292,24 @@ pub trait Language {
     /// This is the core logic that distinguishes true sentence boundaries from false positives
     /// like abbreviations or mid-sentence punctuation.
     fn find_boundary(&self, text: &str, start: usize, end: usize) -> Option<usize> {
+        self.find_boundary_known(text, None, start, end)
+    }
+
+    /// The rule this language's `get_last_word` follows. A language that overrides `get_last_word`
+    /// with a rule `LastWordRule` does not name returns `Custom`.
+    fn last_word_rule(&self) -> LastWordRule {
+        LastWordRule::Default
+    }
+
+    /// Same as `find_boundary`, with the last words of `text[..start]` that a forward scan of the
+    /// paragraph already found.
+    fn find_boundary_known(
+        &self,
+        text: &str,
+        known: Option<KnownLastWords>,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
         let head = &text[..start];
         let matched = &text[start..end];
         let next_word_approx = self.get_next_word_approx(text, end);
@@ -1129,7 +1325,13 @@ pub trait Language {
             return None;
         }
 
-        let last_word = self.get_last_word(head);
+        let last_word = match known {
+            Some(known) => known
+                .word(head, self.last_word_rule())
+                .unwrap_or_else(|| self.get_last_word(&head[known.floor..])),
+            None => self.get_last_word(head),
+        };
+        debug_assert_eq!(last_word, self.get_last_word(head));
 
         if matched == "." {
             if is_code_like_numbered_token(head, next_word_approx)
