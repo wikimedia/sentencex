@@ -169,6 +169,10 @@ fn starts_with_initial(s: &str) -> bool {
 /// it touches the text before it and whitespace or the end of the paragraph follows it, so a `* ` bullet does not.
 fn extend_past_emphasis_closer(paragraph: &str, boundary: usize) -> usize {
     let rest = &paragraph[boundary..];
+    if !rest.starts_with(['*', '_']) {
+        return boundary;
+    }
+
     let after_emphasis = rest.trim_start_matches(['*', '_']);
     let touches_text = paragraph[..boundary]
         .chars()
@@ -178,7 +182,7 @@ fn extend_past_emphasis_closer(paragraph: &str, boundary: usize) -> usize {
         .chars()
         .next()
         .is_none_or(char::is_whitespace);
-    if after_emphasis.len() == rest.len() || !touches_text || !ends_word {
+    if !touches_text || !ends_word {
         return boundary;
     }
 
