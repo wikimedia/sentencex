@@ -195,3 +195,13 @@ Das Treffen ist am 14. Danach Ruhe.
 Das Treffen ist am 14.
 Danach Ruhe.
 ===
+Ihr Termin ist **am 3. Oktober.** Passt das?
+---
+Ihr Termin ist **am 3. Oktober.**
+Passt das?
+===
+Am 14. **Danach** ist Ruhe.
+---
+Am 14.
+**Danach** ist Ruhe.
+===
