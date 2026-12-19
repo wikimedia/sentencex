@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+
+## 1.0.40 - 2026-12-19
+
+- Keep a markdown emphasis closer with the sentence it closes (#97)
+- Keep a word-initial apostrophe with the sentence it starts (#96)
+- Keep decimals written with native digits in one sentence (#95)
+
 ## 1.0.39 - 2026-12-15
 
 - Recognize Indian title and currency abbreviations; fix Tamil vowel signs (#94)
