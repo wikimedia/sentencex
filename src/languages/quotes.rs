@@ -427,7 +427,7 @@ fn append_space_padded_quote_pairs(text: &str, ranges: &mut Vec<SkippableRange>)
     }
 }
 
-/// True when the symmetric `closer` at `boundary` opens the next sentence rather than trailing the current one,
+/// True when the `closer` at `boundary` opens the next sentence rather than trailing the current one,
 /// so the caller keeps the boundary and lets the closer join what follows.
 fn closer_opens_next_sentence(
     paragraph: &str,
@@ -435,6 +435,13 @@ fn closer_opens_next_sentence(
     closer: &str,
     skippable_ranges: &[SkippableRange],
 ) -> bool {
+    // A mark with whitespace or start of text on its left and a letter or digit right after it starts a word,
+    // e.g., `'s Avonds`, `'90s`, `»Kom`. The letter already rules out a stray closer, so no earlier pair is needed.
+    let (prev, next) = neighbors(paragraph, boundary, closer);
+    if prev.is_none_or(char::is_whitespace) && next.is_some_and(char::is_alphanumeric) {
+        return true;
+    }
+
     // A symmetric quote with whitespace or start of text on its left, leading into a capitalized word.
     // `Coast.'` would fail as the `.` isn't clean.
     let opener_shaped = is_symmetric_quote_closer(closer)
