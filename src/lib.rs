@@ -109,37 +109,29 @@ fn paragraph_spans(text: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-/// Split `text` into chunks of at most `chunk_size` bytes at paragraph
+/// Split `text` into chunks of about `chunk_size` bytes at paragraph
 /// boundaries. Returns `(byte_offset, chunk)` pairs.
+///
+/// Each chunk ends where the next paragraph starts, so it keeps the paragraph
+/// separator that follows it, and the chunks together cover all of `text`.
 fn chunk_text(text: &str, chunk_size: usize) -> Vec<(usize, &str)> {
     if chunk_size == 0 || text.len() <= chunk_size {
         return vec![(0, text)];
     }
 
-    let mut chunks: Vec<(usize, &str)> = Vec::with_capacity(text.len() / chunk_size + 1);
-    let mut chunk: Option<(usize, usize)> = None;
+    let mut cuts = vec![0];
+    let mut chunk_start = 0;
 
     for (start, end) in paragraph_spans(text) {
-        match chunk {
-            Some((chunk_start, _)) if end - chunk_start <= chunk_size => {
-                chunk = Some((chunk_start, end));
-            }
-
-            _ => {
-                if let Some((chunk_start, chunk_end)) = chunk {
-                    chunks.push((chunk_start, &text[chunk_start..chunk_end]));
-                }
-
-                chunk = Some((start, end));
-            }
+        if start > chunk_start && end - chunk_start > chunk_size {
+            cuts.push(start);
+            chunk_start = start;
         }
     }
 
-    if let Some((chunk_start, chunk_end)) = chunk {
-        chunks.push((chunk_start, &text[chunk_start..chunk_end]));
-    }
+    cuts.push(text.len());
 
-    chunks
+    cuts.windows(2).map(|w| (w[0], &text[w[0]..w[1]])).collect()
 }
 
 /// Segments a given text into sentences based on the specified language.
@@ -338,8 +330,8 @@ mod tests {
         let text = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.";
         let chunks = chunk_text(text, 20);
         assert_eq!(chunks.len(), 3);
-        assert_eq!(chunks[0], (0, "First paragraph."));
-        assert_eq!(chunks[1], (18, "Second paragraph."));
+        assert_eq!(chunks[0], (0, "First paragraph.\n\n"));
+        assert_eq!(chunks[1], (18, "Second paragraph.\n\n"));
         assert_eq!(chunks[2], (37, "Third paragraph."));
     }
 
@@ -817,6 +809,31 @@ mod tests {
         for b in &boundaries {
             assert_eq!(b.text, &text[b.start_byte..b.end_byte]);
         }
+    }
+
+    #[test]
+    fn test_chunked_text_keeps_paragraph_separators() {
+        // Above the 10KB chunk size the text is segmented in chunks. The
+        // paragraph separators between chunks and at the end of the text must
+        // stay in the output, as they do for shorter texts.
+        let para = "Filler sentence number one here. ".repeat(160);
+        let text = format!("{para}\n\n{para}\r\n\r\n{para}\n\n");
+        assert!(text.len() > 10 * 1024, "input must exceed the chunk size");
+
+        let sentences = segment("en", &text);
+        assert_eq!(sentences.concat(), text);
+        assert_eq!(sentences.iter().filter(|s| s.trim().is_empty()).count(), 3);
+
+        let boundaries = get_sentence_boundaries("en", &text);
+        let reconstructed: String = boundaries.iter().map(|b| b.text).collect();
+        assert_eq!(reconstructed, text);
+        assert_eq!(
+            boundaries.iter().filter(|b| b.is_paragraph_break).count(),
+            3,
+            "each paragraph separator is reported as a paragraph break"
+        );
+        assert_eq!(boundaries.last().unwrap().end_byte, text.len());
+        assert_eq!(boundaries.last().unwrap().end_index, text.chars().count());
     }
 
     #[test]
