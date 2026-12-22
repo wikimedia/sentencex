@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.0.42 - 2026-12-22
+
+- Keep paragraph separators when segmenting text over 10KB (#100)
 
 ## 1.0.41 - 2026-12-21
 - Recognize the Nº. and N°. number abbreviations in es and pt (#99)
