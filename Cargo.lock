@@ -698,6 +698,7 @@ dependencies = [
  "criterion",
  "memchr",
  "regex",
+ "regex-syntax",
  "rustc-hash",
  "serde",
  "strum",
