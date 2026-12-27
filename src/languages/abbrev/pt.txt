@@ -98,3 +98,5 @@ ilmo
 ilma
 sta
 av
+nº
+n°

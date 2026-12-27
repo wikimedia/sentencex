@@ -104,6 +104,28 @@ fn is_code_like_numbered_token(head: &str, next_word_approx: &str) -> bool {
         && next_word_approx.bytes().any(|b| b.is_ascii_digit())
 }
 
+// A decimal digit of any script: Arabic-Indic `٣`, Extended Arabic-Indic (Persian, Urdu) `۳`,
+// Devanagari `३`, Bengali `৩`, ...
+static DECIMAL_DIGIT_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
+
+fn is_decimal_digit(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_digit();
+    }
+    c.is_numeric() && DECIMAL_DIGIT_REGEX.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+/// True when a `.` is a decimal point between two digits of any script, with no
+/// space around it: `3.5`, `٣.٥`, `۱۲.۷۵`, `३.५`. ASCII digits after a period
+/// already continue the sentence; native digits did not, so `٣.٥` was split.
+fn is_decimal_point(head: &str, next_word_approx: &str) -> bool {
+    head.chars().next_back().is_some_and(is_decimal_digit)
+        && next_word_approx
+            .chars()
+            .next()
+            .is_some_and(is_decimal_digit)
+}
+
 fn is_single_ascii_upper(s: &str) -> bool {
     s.len() == 1 && s.as_bytes()[0].is_ascii_uppercase()
 }
@@ -140,6 +162,31 @@ fn starts_with_initial(s: &str) -> bool {
     first.is_ascii_uppercase()
         && chars.next() == Some('.')
         && chars.next().is_none_or(char::is_whitespace)
+}
+
+/// If `boundary` sits at a markdown emphasis closer, e.g., the `**` in `**Step 1.** Open`, advance past it and the
+/// whitespace after it, so the closer ends the sentence it closes. A run of `*` or `_` counts as a closer only when
+/// it touches the text before it and whitespace or the end of the paragraph follows it, so a `* ` bullet does not.
+fn extend_past_emphasis_closer(paragraph: &str, boundary: usize) -> usize {
+    let rest = &paragraph[boundary..];
+    if !rest.starts_with(['*', '_']) {
+        return boundary;
+    }
+
+    let after_emphasis = rest.trim_start_matches(['*', '_']);
+    let touches_text = paragraph[..boundary]
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace());
+    let ends_word = after_emphasis
+        .chars()
+        .next()
+        .is_none_or(char::is_whitespace);
+    if !touches_text || !ends_word {
+        return boundary;
+    }
+
+    paragraph.len() - after_emphasis.trim_start().len()
 }
 
 /// Push `boundary` only if it advances past the last recorded position.
@@ -427,6 +474,7 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
         };
 
         if let Some(break_at) = break_at {
+            let break_at = extend_past_emphasis_closer(paragraph, break_at);
             push_if_increasing(sentence_boundaries, break_at);
         }
     }
@@ -550,7 +598,7 @@ pub fn continues_after_boundary(text: &str, months: &[&str]) -> bool {
         .split_whitespace()
         .next()
         .unwrap_or("")
-        .trim_matches(['.', '!', '?', '…', ',', ';', ':', ')']);
+        .trim_matches(['.', '!', '?', '…', ',', ';', ':', ')', '*', '_']);
 
     if next_word.is_empty() {
         return false;
@@ -1084,7 +1132,9 @@ pub trait Language {
         let last_word = self.get_last_word(head);
 
         if matched == "." {
-            if is_code_like_numbered_token(head, next_word_approx) {
+            if is_code_like_numbered_token(head, next_word_approx)
+                || is_decimal_point(head, next_word_approx)
+            {
                 return None;
             }
 

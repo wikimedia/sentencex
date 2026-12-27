@@ -159,6 +159,8 @@ no
 nos
 nov
 ntra. sra
+n°
+nº
 núm
 oct
 omni

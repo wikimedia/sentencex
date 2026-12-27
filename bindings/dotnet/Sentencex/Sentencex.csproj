@@ -7,7 +7,7 @@
 
     <AssemblyName>Sentencex</AssemblyName>
     <RootNamespace>Sentencex</RootNamespace>
-    <Version>1.0.36</Version>
+    <Version>1.0.42</Version>
 
     <PackageId>Sentencex</PackageId>
     <Authors>Santhosh Thottingal</Authors>

@@ -6,7 +6,7 @@ use super::Language;
 #[derive(Debug, Clone)]
 pub struct Tamil {}
 static TAMIL_ABBREVIATIONS: LazyLock<FxHashSet<String>> = LazyLock::new(|| {
-    let vowel_signs = vec!["ா", "ி", "ீ", "ু", "ূ", "ে", "ে", "ৈ", "ও", "ো", "ৌ"];
+    let vowel_signs = vec!["ா", "ி", "ீ", "ு", "ூ", "ெ", "ே", "ை", "ொ", "ோ", "ௌ"];
     let vowels = vec!["அ", "ஆ", "இ", "ஈ", "உ", "ஊ", "எ", "ஏ", "ஐ", "ஒ", "ஓ", "ஔ"];
     let consonants = vec![
         "க", "ங", "ச", "ஞ", "ட", "ண", "த", "ந", "ப", "ம", "ய", "ர", "ல", "வ", "ழ", "ள", "ற", "ன",

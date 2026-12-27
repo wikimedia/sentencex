@@ -80,3 +80,6 @@ echo "Running cargo update --workspace..."
 
 echo "Done. Verify changes with: git diff"
 echo "Remember to update CHANGELOG.md before committing."
+echo "To create a GitHub release, run:"
+echo "git push"
+echo "gh release create v${VERSION} -t \"Version ${VERSION}\" --generate-notes"

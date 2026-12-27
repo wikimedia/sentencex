@@ -1,0 +1,122 @@
+# Each test case is defined as:
+# Input text
+# ---
+# Expected segments (one per line)
+# ===
+Bugün hava çok güzel. Yarın yağmur yağacak.
+---
+Bugün hava çok güzel.
+Yarın yağmur yağacak.
+===
+Toplantı ne zaman? Saat üçte mi başlıyor! Bilmiyorum.
+---
+Toplantı ne zaman?
+Saat üçte mi başlıyor!
+Bilmiyorum.
+===
+# Ordinal numbers are written as a digit followed by a period.
+Ödemeniz 3. taksit için alındı. Başka bir işleminiz var mı?
+---
+Ödemeniz 3. taksit için alındı.
+Başka bir işleminiz var mı?
+===
+Poliçeniz 2027'de 2. kez yenilenecek.
+---
+Poliçeniz 2027'de 2. kez yenilenecek.
+===
+Yarışmayı 1. olarak bitirdi ve 15. yüzyıldan kalma bir kupa aldı.
+---
+Yarışmayı 1. olarak bitirdi ve 15. yüzyıldan kalma bir kupa aldı.
+===
+# A lowercase word after a period continues the sentence, also when it starts with ç, ğ, ı, ö, ş or ü.
+Bu, 2. ödeme planının 4. çeyreğidir.
+---
+Bu, 2. ödeme planının 4. çeyreğidir.
+===
+Şirket 2. ışıklı tabelayı astı, 5. şubeyi açtı.
+---
+Şirket 2. ışıklı tabelayı astı, 5. şubeyi açtı.
+===
+Sıralamada 7. üniversite oldu.
+---
+Sıralamada 7. üniversite oldu.
+===
+# Numbers, decimals, times and dates.
+Toplam borcunuz 1.250,50 TL. Onaylıyor musunuz?
+---
+Toplam borcunuz 1.250,50 TL.
+Onaylıyor musunuz?
+===
+Randevunuz 15.01.2027 tarihinde saat 14.30'da. Lütfen geç kalmayın.
+---
+Randevunuz 15.01.2027 tarihinde saat 14.30'da.
+Lütfen geç kalmayın.
+===
+# A sentence that ends in a number still ends.
+Bu yıl kazananların sayısı 12. Geçen yıl 9 kişiydi.
+---
+Bu yıl kazananların sayısı 12.
+Geçen yıl 9 kişiydi.
+===
+# A sentence that starts with a number after a space is a new sentence.
+Toplam 3 taksit var. 2 tanesi ödendi.
+---
+Toplam 3 taksit var.
+2 tanesi ödendi.
+===
+Borcunuz 1.250,50 TL. 300 TL'si gecikmiş.
+---
+Borcunuz 1.250,50 TL.
+300 TL'si gecikmiş.
+===
+# Address abbreviations.
+Kartınızı Atatürk Cad. No. 5 adresine gönderiyoruz. Doğru mu?
+---
+Kartınızı Atatürk Cad. No. 5 adresine gönderiyoruz.
+Doğru mu?
+===
+Adres Gül Sok. Lale Apt. Kat 3, Çiçek Mah. Kadıköy.
+---
+Adres Gül Sok. Lale Apt. Kat 3, Çiçek Mah. Kadıköy.
+===
+# Titles.
+Prof. Dr. Ayşe Yılmaz ve Doç. Dr. Mehmet Kaya konuştu. Toplantı bitti.
+---
+Prof. Dr. Ayşe Yılmaz ve Doç. Dr. Mehmet Kaya konuştu.
+Toplantı bitti.
+===
+Ayşe Hanım, Uzm. Dr. Ali Öz sizi arayacak.
+---
+Ayşe Hanım, Uzm. Dr. Ali Öz sizi arayacak.
+===
+# "sn." means both "Sayın" and "saniye", so it is not an abbreviation here.
+Bekleme süresi 30 sn. Sonra tekrar deneyin.
+---
+Bekleme süresi 30 sn.
+Sonra tekrar deneyin.
+===
+# Running-text abbreviations.
+Elma, armut vb. meyveler ile süt, peynir vs. ürünler alındı.
+---
+Elma, armut vb. meyveler ile süt, peynir vs. ürünler alındı.
+===
+Meyve, sebze vb. Yarın tekrar geleceğim.
+---
+Meyve, sebze vb.
+Yarın tekrar geleceğim.
+===
+# An ordinal followed by a capitalised word is a sentence end.
+Kazananlar arasında 2. Ali ikinci oldu.
+---
+Kazananlar arasında 2.
+Ali ikinci oldu.
+===
+Ayrıntılar için bkz. Ek 2. Örn. Ek 3'te bir tablo var.
+---
+Ayrıntılar için bkz. Ek 2.
+Örn. Ek 3'te bir tablo var.
+===
+Bize Tel. 0212 555 00 00 üzerinden ulaşabilirsiniz.
+---
+Bize Tel. 0212 555 00 00 üzerinden ulaşabilirsiniz.
+===
