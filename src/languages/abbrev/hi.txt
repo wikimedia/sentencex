@@ -34,3 +34,28 @@
 प्रो
 रु
 रू
+डा
+पं
+स्व
+
+// Numbers and companies
+नं
+सं
+क्र
+प्रा
+लि
+
+// Units. The whole form covers the last dot and its first part the inner one.
+// मी and ग्रा are not listed alone: मी means "I" in Marathi, which shares this list.
+कि
+मि
+सें
+चौ
+कि.मी
+चौ.कि.मी
+मि.मी
+सें.मी
+कि.ग्रा
+
+// Era: ई.पू.
+पू
