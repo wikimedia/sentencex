@@ -15,17 +15,15 @@ impl Language for Italian {
     }
 
     fn get_last_word<'a>(&self, text: &'a str) -> &'a str {
-        let words: Vec<&str> = text
-            .split(|c: char| c.is_whitespace() || c == '.')
-            .collect();
+        let last_word = text
+            .rsplit(|c: char| c.is_whitespace() || c == '.')
+            .next()
+            .expect("str::rsplit always yields at least one element");
 
-        if words.is_empty() {
-            return "";
-        }
-
-        let last_word = words[words.len() - 1];
-        let parts: Vec<&str> = last_word.split("l'").collect();
-        parts.last().unwrap_or(&"")
+        last_word
+            .rsplit("l'")
+            .next()
+            .expect("str::rsplit always yields at least one element")
     }
 
     fn continue_in_next_word(&self, text_after_boundary: &str) -> bool {
@@ -43,5 +41,20 @@ mod tests {
     #[test]
     fn test_segment() {
         run_language_tests(Italian {}, "tests/it.txt");
+    }
+
+    #[test]
+    fn last_word_follows_the_elided_article() {
+        for (text, expected) in [
+            ("", ""),
+            ("Parla con l'avv", "avv"),
+            ("dell'U.E", "E"),
+            ("l'al'b", "b"),
+            ("fine ", ""),
+            ("fine.", ""),
+            ("una\u{a0}frase", "frase"),
+        ] {
+            assert_eq!(Italian {}.get_last_word(text), expected, "{text:?}");
+        }
     }
 }
