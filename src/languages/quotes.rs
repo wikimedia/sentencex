@@ -151,24 +151,22 @@ pub(crate) fn is_symmetric_quote_range(range: &SkippableRange) -> bool {
     range.quote_pair.is_some_and(|p| p.open == p.close)
 }
 
-/// Last symmetric quote token's whole paragraph count parity.
+/// Whole paragraph count parity of each symmetric quote token seen so far.
 #[derive(Default)]
 struct ParityCache {
-    last: Option<(&'static str, bool)>,
+    seen: [Option<(&'static str, bool)>; QUOTE_PAIRS.len()],
 }
 
 impl ParityCache {
     fn token_count_is_odd(&mut self, paragraph: &str, token: &'static str) -> bool {
-        if let Some((seen, odd)) = self.last
-            && seen == token
-        {
-            return odd;
-        }
+        let slot = self
+            .seen
+            .iter_mut()
+            .find(|slot| slot.is_none_or(|(seen, _)| seen == token))
+            .expect("one slot for each quote pair");
 
-        let odd = paragraph.matches(token).count() % 2 == 1;
-        self.last = Some((token, odd));
-
-        odd
+        slot.get_or_insert_with(|| (token, paragraph.matches(token).count() % 2 == 1))
+            .1
     }
 }
 
@@ -501,13 +499,14 @@ fn closer_opens_next_sentence(
 /// the paragraph every call.
 #[derive(Default)]
 pub(crate) struct OrphanCloserPositions {
-    token: Option<&'static str>,
-    positions: Vec<usize>,
+    /// The tokens seen so far, in the first `len` entries. The rest keep their allocations for the next paragraph.
+    by_token: Vec<(&'static str, Vec<usize>)>,
+    len: usize,
 }
 
 impl OrphanCloserPositions {
     pub(crate) fn reset(&mut self) {
-        self.token = None;
+        self.len = 0;
     }
 
     /// Returns `(before, total)`, where
@@ -520,24 +519,42 @@ impl OrphanCloserPositions {
         boundary: usize,
         ranges: &[SkippableRange],
     ) -> (usize, usize) {
-        if self.token != Some(token) {
-            self.positions.clear();
+        let seen = self.by_token[..self.len]
+            .iter()
+            .position(|&(seen, _)| seen == token);
 
-            let mut quote_ends = QuoteRangeEnds::default();
-            self.positions.extend(
-                paragraph
-                    .match_indices(token)
-                    .map(|(idx, _)| idx)
-                    .filter(|&idx| {
-                        is_quote_candidate(paragraph, idx, token, ranges, &mut quote_ends)
-                    }),
-            );
+        let slot = seen.unwrap_or_else(|| self.add_token(paragraph, token, ranges));
+        let positions = &self.by_token[slot].1;
+        let before = positions.partition_point(|&p| p < boundary);
+        (before, positions.len())
+    }
 
-            self.token = Some(token);
+    /// Record the positions of `token` in the next entry, and return its index.
+    fn add_token(
+        &mut self,
+        paragraph: &str,
+        token: &'static str,
+        ranges: &[SkippableRange],
+    ) -> usize {
+        let slot = self.len;
+        self.len += 1;
+        if slot == self.by_token.len() {
+            self.by_token.push((token, Vec::new()));
         }
 
-        let before = self.positions.partition_point(|&p| p < boundary);
-        (before, self.positions.len())
+        let (slot_token, positions) = &mut self.by_token[slot];
+        *slot_token = token;
+        positions.clear();
+
+        let mut quote_ends = QuoteRangeEnds::default();
+        positions.extend(
+            paragraph
+                .match_indices(token)
+                .map(|(idx, _)| idx)
+                .filter(|&idx| is_quote_candidate(paragraph, idx, token, ranges, &mut quote_ends)),
+        );
+
+        slot
     }
 }
 
@@ -670,5 +687,20 @@ mod tests {
                 assert_eq!(quote_ends.covers(&ranges, idx), expected, "at {idx}");
             }
         }
+    }
+
+    #[test]
+    fn orphan_closer_positions_keep_each_token() {
+        let text = "One.' Two.` Three.' Four.";
+        let mut cache = OrphanCloserPositions::default();
+
+        for _ in 0..2 {
+            assert_eq!(cache.before_and_total(text, "'", 10, &[]), (1, 2));
+            assert_eq!(cache.before_and_total(text, "`", 10, &[]), (0, 1));
+            assert_eq!(cache.before_and_total(text, "'", 4, &[]), (0, 2));
+        }
+
+        cache.reset();
+        assert_eq!(cache.before_and_total("Five.` Six.", "`", 6, &[]), (1, 1));
     }
 }
