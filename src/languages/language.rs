@@ -432,7 +432,7 @@ pub(crate) struct NonListRegion {
 }
 
 /// Minimum number of ranges required before it's worth while to use binary search (rather than a linear scan).
-const BINARY_SEARCH_MIN_RANGES: usize = 64;
+pub(crate) const BINARY_SEARCH_MIN_RANGES: usize = 64;
 
 /// Get the byte offsets in `paragraph` where sentences break. Skip terminators inside quotes, parens, and lists.
 fn collect_sentence_breaks<L: Language + ?Sized>(
