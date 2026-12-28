@@ -29,8 +29,7 @@ impl Language for Italian {
     }
 
     fn continue_in_next_word(&self, text_after_boundary: &str) -> bool {
-        let regex = regex::Regex::new(r"^[0-9a-z]").unwrap();
-        regex.is_match(text_after_boundary)
+        text_after_boundary.starts_with(|c: char| c.is_ascii_digit() || c.is_ascii_lowercase())
     }
 }
 
