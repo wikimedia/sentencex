@@ -1,8 +1,8 @@
-use regex::Regex;
 use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 use super::Language;
+use super::language::CONTINUE_AFTER_NONWORD_REGEX;
 use super::parse_lowercase_word_list;
 
 #[derive(Debug, Clone)]
@@ -16,8 +16,7 @@ impl Language for Danish {
     }
 
     fn continue_in_next_word(&self, text_after_boundary: &str) -> bool {
-        let regex = Regex::new(r"^\W*[0-9a-z]").unwrap();
-        regex.is_match(text_after_boundary)
+        CONTINUE_AFTER_NONWORD_REGEX.is_match(text_after_boundary)
     }
 }
 
