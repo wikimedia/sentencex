@@ -130,6 +130,23 @@ fn is_single_ascii_upper(s: &str) -> bool {
     s.len() == 1 && s.as_bytes()[0].is_ascii_uppercase()
 }
 
+/// Longer than any of `EXCLAMATION_WORDS`, in bytes, by at least one character.
+const EXCLAMATION_WINDOW: usize = 32;
+
+/// The end of `head`, long enough to tell whether its last word is one of `EXCLAMATION_WORDS`: a last
+/// word that does not fit in the window is cut, but is still longer than all of them.
+fn exclamation_window(head: &str) -> &str {
+    if head.len() <= EXCLAMATION_WINDOW {
+        return head;
+    }
+
+    // `get_last_word` can skip these at the end, so they do not count.
+    let word_end = head
+        .trim_end_matches(|c: char| c.is_whitespace() || c == '.')
+        .len();
+    &head[head.floor_char_boundary(word_end.saturating_sub(EXCLAMATION_WINDOW))..]
+}
+
 pub(crate) fn abbreviation_set_contains(set: &FxHashSet<String>, word: &str) -> bool {
     if word.bytes().all(|b| b < 128 && !b.is_ascii_uppercase()) {
         return set.contains(word);
@@ -1005,7 +1022,7 @@ pub trait Language {
 
         EXCLAMATION_WORDS
             .iter()
-            .any(|w| w.strip_suffix('!').is_some_and(|p| p == last_word))
+            .any(|w| w.len() == last_word.len() + 1 && w.strip_suffix('!') == Some(last_word))
     }
 
     /// True when the terminator at `[start, end)` looks like a confident
@@ -1129,7 +1146,13 @@ pub trait Language {
             return None;
         }
 
-        let last_word = self.get_last_word(head);
+        // Only a `.` needs the whole last word. The scan for it stops at the previous `.`, but other
+        // terminators do not end a word, so in text without spaces it could go back to the start.
+        let last_word = self.get_last_word(if matched == "." {
+            head
+        } else {
+            exclamation_window(head)
+        });
 
         if matched == "." {
             if is_code_like_numbered_token(head, next_word_approx)
@@ -1209,7 +1232,7 @@ pub trait Language {
 
 #[cfg(test)]
 mod tests {
-    use super::Language;
+    use super::*;
     use crate::languages::Japanese;
 
     #[test]
@@ -1222,5 +1245,31 @@ mod tests {
         assert_eq!(lang.get_boundary_extend("　　X"), Some(6));
         assert_eq!(lang.get_boundary_extend(""), Some(0));
         assert_eq!(lang.get_boundary_extend(" foo"), None);
+    }
+
+    #[test]
+    fn exclamation_window_keeps_every_exclamation_word() {
+        for word in EXCLAMATION_WORDS {
+            // A window cut inside a longer word leaves more bytes than any exclamation word has.
+            assert!(word.len() < EXCLAMATION_WINDOW - char::MAX_LEN_UTF8);
+        }
+
+        let blanks = " ".repeat(2 * EXCLAMATION_WINDOW);
+        for (head, expected) in [
+            (format!("{} Yahoo", "a".repeat(100)), true),
+            (format!("{}Yahoo", "a".repeat(100)), false),
+            (format!("{}Yahoo", "中".repeat(100)), false),
+            (format!("We use Yahoo{blanks}"), true),
+            (format!("{}Yahoo{blanks}", "中".repeat(100)), false),
+            (blanks.clone(), false),
+        ] {
+            let lang = Japanese {};
+            assert_eq!(lang.is_exclamation(&head, ""), expected, "{head:?}");
+            assert_eq!(
+                lang.is_exclamation(exclamation_window(&head), ""),
+                expected,
+                "{head:?}"
+            );
+        }
     }
 }
