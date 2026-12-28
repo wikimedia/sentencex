@@ -345,6 +345,7 @@ struct ParagraphScratch {
     sentence_boundaries: Vec<usize>,
     matches: Vec<(usize, usize)>,
     skippable_ranges: Vec<SkippableRange>,
+    range_max_ends: Vec<MaxEnds>,
     orphan_closers: OrphanCloserPositions,
 }
 
@@ -354,6 +355,7 @@ impl ParagraphScratch {
             sentence_boundaries: Vec::with_capacity(capacity),
             matches: Vec::with_capacity(capacity),
             skippable_ranges: Vec::with_capacity(capacity),
+            range_max_ends: Vec::new(),
             orphan_closers: OrphanCloserPositions::default(),
         }
     }
@@ -425,10 +427,12 @@ fn push_paragraph_sentences<'a>(
 /// `len` is the number of skippable ranges.
 /// `binary_search` is whether to use binary search when searching in the ranges, i.e., is there enough data to
 /// justify the overhead of binary search.
+/// `max_ends` holds the running maxima of the ranges' ends, only filled for binary search in overlapping ranges.
 #[derive(Clone, Copy)]
-pub(crate) struct NonListRegion {
+pub(crate) struct NonListRegion<'a> {
     pub(crate) len: usize,
     pub(crate) binary_search: bool,
+    pub(crate) max_ends: &'a [MaxEnds],
 }
 
 /// Minimum number of ranges required before it's worth while to use binary search (rather than a linear scan).
@@ -445,6 +449,7 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
         sentence_boundaries,
         matches,
         skippable_ranges,
+        range_max_ends,
         orphan_closers,
     } = scratch;
 
@@ -457,13 +462,20 @@ fn collect_sentence_breaks<L: Language + ?Sized>(
     lang.get_skippable_ranges(paragraph, skippable_ranges);
 
     let non_list_len = skippable_ranges.len();
-    let non_list_region = NonListRegion {
-        len: non_list_len,
-        binary_search: non_list_len > BINARY_SEARCH_MIN_RANGES && !ranges_overlap(skippable_ranges),
-    };
 
     let list_starts = super::list_markers::detect_list_items(paragraph);
     add_list_item_ranges(skippable_ranges, &list_starts, paragraph.len());
+
+    let binary_search = skippable_ranges.len() > BINARY_SEARCH_MIN_RANGES;
+    range_max_ends.clear();
+    if binary_search && ranges_overlap(&skippable_ranges[..non_list_len]) {
+        fill_max_ends(&skippable_ranges[..non_list_len], range_max_ends);
+    }
+    let non_list_region = NonListRegion {
+        len: non_list_len,
+        binary_search,
+        max_ends: range_max_ends,
+    };
 
     for &(match_start, match_end) in matches.iter() {
         let Some(boundary) = lang.find_boundary(paragraph, match_start, match_end) else {
@@ -518,23 +530,75 @@ fn ranges_overlap(start_sorted_ranges: &[SkippableRange]) -> bool {
     false
 }
 
-/// Binary search the non list region of `ranges` for the range satisfying `is_break`.
-/// Fall back to the appended list ranges.
-/// `ranges` needs to be sorted and non overlapping.
-fn select_containing_binary(
-    ranges: &[SkippableRange],
-    non_list_len: usize,
-    boundary: usize,
-    is_break: impl Fn(&SkippableRange) -> bool,
-) -> Option<&SkippableRange> {
-    let (non_list, list) = ranges.split_at(non_list_len);
+/// Running maxima of the ends of the non list ranges, in order.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct MaxEnds {
+    /// Over the ranges that are never a quote mispairing.
+    sound: usize,
+    /// Over those and the ranges that are a `Possible` mispairing. A `Certain` mispairing never holds a boundary.
+    possible: usize,
+}
 
-    non_list
+/// Fill `out` with the running maxima of the ends of `ranges`.
+fn fill_max_ends(ranges: &[SkippableRange], out: &mut Vec<MaxEnds>) {
+    out.clear();
+    out.extend(ranges.iter().scan(MaxEnds::default(), |max, r| {
+        if r.quote_mispairing != QuoteMispairing::Certain {
+            max.possible = max.possible.max(r.end);
+        }
+        if r.quote_mispairing == QuoteMispairing::None {
+            max.sound = max.sound.max(r.end);
+        }
+        Some(*max)
+    }));
+}
+
+/// The last range that starts before `boundary`. In sorted and disjoint ranges, only this one can contain it.
+fn last_starting_before(ranges: &[SkippableRange], boundary: usize) -> Option<&SkippableRange> {
+    ranges
         .partition_point(|r| r.start < boundary)
         .checked_sub(1)
-        .map(|i| &non_list[i])
+        .map(|i| &ranges[i])
+}
+
+/// Binary search the non list region of `ranges` for the first range satisfying `is_break`.
+/// Fall back to the appended list ranges, which are sorted and disjoint.
+/// The non list region needs to be sorted by start. `max_ends` is needed if its ranges overlap.
+fn select_containing_binary<'r>(
+    ranges: &'r [SkippableRange],
+    region: NonListRegion,
+    boundary: usize,
+    is_break: impl Fn(&SkippableRange) -> bool,
+) -> Option<&'r SkippableRange> {
+    let (non_list, list) = ranges.split_at(region.len);
+
+    let found = if region.max_ends.is_empty() {
+        last_starting_before(non_list, boundary).filter(|&r| is_break(r))
+    } else {
+        first_overlapping(non_list, region.max_ends, boundary, &is_break)
+    };
+
+    found.or_else(|| last_starting_before(list, boundary).filter(|&r| is_break(r)))
+}
+
+/// Binary search overlapping `ranges` for the first range satisfying `is_break`.
+fn first_overlapping<'r>(
+    ranges: &'r [SkippableRange],
+    max_ends: &[MaxEnds],
+    boundary: usize,
+    is_break: impl Fn(&SkippableRange) -> bool,
+) -> Option<&'r SkippableRange> {
+    // Only a range that starts before `boundary` can contain it. The first of those that ends after
+    // `boundary` is where the running maximum of the ends first passes `boundary`.
+    let pos = ranges.partition_point(|r| r.start < boundary);
+    let first_containing = |max_end: fn(&MaxEnds) -> usize| {
+        ranges[..pos].get(max_ends[..pos].partition_point(|m| max_end(m) <= boundary))
+    };
+
+    // If the first one is a mispairing at this terminator, so is every other `Possible` one.
+    first_containing(|m| m.possible)
         .filter(|&r| is_break(r))
-        .or_else(|| list.iter().find(|&r| is_break(r)))
+        .or_else(|| first_containing(|m| m.sound))
 }
 
 /// The first skippable range that genuinely encloses `boundary`: it contains the
@@ -555,7 +619,7 @@ fn containing_range<'r, L: Language + ?Sized>(
     };
 
     if region.binary_search {
-        select_containing_binary(ranges, region.len, boundary, is_break)
+        select_containing_binary(ranges, region, boundary, is_break)
     } else {
         ranges.iter().find(|&r| is_break(r))
     }
@@ -1270,6 +1334,44 @@ mod tests {
                 expected,
                 "{head:?}"
             );
+        }
+    }
+
+    #[test]
+    fn binary_search_selects_the_same_range_as_a_scan() {
+        // Overlapping quotes and parens, with an even and an odd count of `"`, before a list.
+        let unit = "See (the \"Plan\" here). (An \"open) one\". The end. 'No.' ";
+        let list = "\n* Be (very) kind. The \"end.\"".repeat(80);
+
+        for quote in ["", "\" "] {
+            let text = format!("{quote}{}{list}", unit.repeat(30));
+            let lang = Japanese {};
+
+            let mut ranges = Vec::new();
+            lang.get_skippable_ranges(&text, &mut ranges);
+            let len = ranges.len();
+            let list_starts = super::super::list_markers::detect_list_items(&text);
+            add_list_item_ranges(&mut ranges, &list_starts, text.len());
+            assert!(
+                len > BINARY_SEARCH_MIN_RANGES && ranges.len() - len > BINARY_SEARCH_MIN_RANGES
+            );
+
+            let mut max_ends = Vec::new();
+            fill_max_ends(&ranges[..len], &mut max_ends);
+
+            let select = |binary_search, start: usize| {
+                let region = NonListRegion {
+                    len,
+                    binary_search,
+                    max_ends: &max_ends,
+                };
+                containing_range(&lang, &text, start + 1, start, start + 1, &ranges, region)
+                    .map(|r| (r.start, r.end))
+            };
+
+            for start in 0..text.len() {
+                assert_eq!(select(true, start), select(false, start), "at {start}");
+            }
         }
     }
 }

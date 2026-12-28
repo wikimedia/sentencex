@@ -560,16 +560,19 @@ impl OrphanCloserPositions {
 
 /// True when some skippable range starts exactly at `boundary`.
 fn range_starts_at(ranges: &[SkippableRange], boundary: usize, region: NonListRegion) -> bool {
-    // Binary search when the list is large
+    // Linear scan when small
     if !region.binary_search {
         return ranges.iter().any(|r| r.start == boundary);
     }
 
-    // Linear scan when small
-    let non_list = &ranges[..region.len];
-    let idx = non_list.partition_point(|r| r.start < boundary);
-    non_list.get(idx).is_some_and(|r| r.start == boundary)
-        || ranges[region.len..].iter().any(|r| r.start == boundary)
+    // Binary search when the list is large
+    let (non_list, list) = ranges.split_at(region.len);
+    let starts_in = |sorted: &[SkippableRange]| {
+        let idx = sorted.partition_point(|r| r.start < boundary);
+        sorted.get(idx).is_some_and(|r| r.start == boundary)
+    };
+
+    starts_in(non_list) || starts_in(list)
 }
 
 /// True if `boundary` lies just before this quote's closing mark.
