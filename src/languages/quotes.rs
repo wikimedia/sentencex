@@ -11,7 +11,9 @@ use crate::constants::QUOTES_REGEX;
 use crate::constants::QuotePair;
 use crate::constants::SPACE_AFTER_SEPARATOR;
 
-use super::language::{Language, NonListRegion, SkippableRange, SkippableRangeType};
+use super::language::{
+    BINARY_SEARCH_MIN_RANGES, Language, NonListRegion, SkippableRange, SkippableRangeType,
+};
 
 /// True iff it finds a `.[ \t]+[A-Z]` shape. Using memchr here instead of regex for speed.
 fn has_possible_inline_sentence_break(span: &str) -> bool {
@@ -149,24 +151,22 @@ pub(crate) fn is_symmetric_quote_range(range: &SkippableRange) -> bool {
     range.quote_pair.is_some_and(|p| p.open == p.close)
 }
 
-/// Last symmetric quote token's whole paragraph count parity.
+/// Whole paragraph count parity of each symmetric quote token seen so far.
 #[derive(Default)]
 struct ParityCache {
-    last: Option<(&'static str, bool)>,
+    seen: [Option<(&'static str, bool)>; QUOTE_PAIRS.len()],
 }
 
 impl ParityCache {
     fn token_count_is_odd(&mut self, paragraph: &str, token: &'static str) -> bool {
-        if let Some((seen, odd)) = self.last
-            && seen == token
-        {
-            return odd;
-        }
+        let slot = self
+            .seen
+            .iter_mut()
+            .find(|slot| slot.is_none_or(|(seen, _)| seen == token))
+            .expect("one slot for each quote pair");
 
-        let odd = paragraph.matches(token).count() % 2 == 1;
-        self.last = Some((token, odd));
-
-        odd
+        slot.get_or_insert_with(|| (token, paragraph.matches(token).count() % 2 == 1))
+            .1
     }
 }
 
@@ -238,10 +238,33 @@ pub(crate) fn peel_leading_symmetric_quote(s: &str) -> &str {
         .unwrap_or(trimmed)
 }
 
-/// True when `idx` lies inside an existing quote `SkippableRange`.
-fn is_in_quote_range(ranges: &[SkippableRange], idx: usize) -> bool {
-    let pos = ranges.partition_point(|r| r.start <= idx);
-    ranges[..pos].iter().any(|r| r.is_quote() && idx < r.end)
+/// Running maximum of the quote range ends, in `ranges` order, so that a lookup does not scan every range before `idx`.
+/// Callers only append to `ranges` while they use an index, so the index grows with them.
+#[derive(Default)]
+struct QuoteRangeEnds {
+    max_end: Vec<usize>,
+}
+
+impl QuoteRangeEnds {
+    /// True when `idx` lies inside an existing quote `SkippableRange`.
+    fn covers(&mut self, ranges: &[SkippableRange], idx: usize) -> bool {
+        let pos = ranges.partition_point(|r| r.start <= idx);
+
+        // Linear scan when small
+        if pos <= BINARY_SEARCH_MIN_RANGES {
+            return ranges[..pos].iter().any(|r| r.is_quote() && idx < r.end);
+        }
+
+        let mut max_end = self.max_end.last().copied().unwrap_or(0);
+        for range in &ranges[self.max_end.len()..] {
+            if range.is_quote() {
+                max_end = max_end.max(range.end);
+            }
+            self.max_end.push(max_end);
+        }
+
+        idx < self.max_end[pos - 1]
+    }
 }
 
 /// Chars immediately before `idx` and immediately after `idx + token.len()`.
@@ -260,8 +283,14 @@ fn is_contraction_quote(text: &str, idx: usize, token: &str) -> bool {
     prev.is_some_and(|c| c.is_alphanumeric()) && next.is_some_and(|c| c.is_alphanumeric())
 }
 
-fn is_quote_candidate(text: &str, idx: usize, token: &str, ranges: &[SkippableRange]) -> bool {
-    !is_in_quote_range(ranges, idx) && !is_contraction_quote(text, idx, token)
+fn is_quote_candidate(
+    text: &str,
+    idx: usize,
+    token: &str,
+    ranges: &[SkippableRange],
+    quote_ends: &mut QuoteRangeEnds,
+) -> bool {
+    !is_contraction_quote(text, idx, token) && !quote_ends.covers(ranges, idx)
 }
 
 /// True when `'` or `` ` `` at `idx` is preceded by start of text or whitespace and followed by whitespace.
@@ -288,6 +317,7 @@ fn candidate_opens_clean_span(
     idx: usize,
     token: &str,
     ranges: &[SkippableRange],
+    quote_ends: &mut QuoteRangeEnds,
 ) -> bool {
     if !is_opener_shape(text, idx, token) {
         return false;
@@ -297,7 +327,7 @@ fn candidate_opens_clean_span(
     text[content_start..]
         .match_indices(token)
         .map(|(rel, _)| content_start + rel)
-        .find(|&y| is_quote_candidate(text, y, token, ranges))
+        .find(|&y| is_quote_candidate(text, y, token, ranges, quote_ends))
         .is_some_and(|y| !has_possible_inline_sentence_break(&text[content_start..y]))
 }
 
@@ -309,6 +339,7 @@ fn quote_candidates_should_pair(
     closer: usize,
     token: &str,
     ranges: &[SkippableRange],
+    quote_ends: &mut QuoteRangeEnds,
 ) -> bool {
     if !is_opener_shape(text, opener, token) {
         return false;
@@ -318,7 +349,7 @@ fn quote_candidates_should_pair(
     let back_to_back = starts_new_utterance(text, closer + token.len())
         && has_possible_inline_sentence_break(span);
 
-    !back_to_back || !candidate_opens_clean_span(text, closer, token, ranges)
+    !back_to_back || !candidate_opens_clean_span(text, closer, token, ranges, quote_ends)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -409,13 +440,14 @@ fn append_space_padded_quote_pairs(text: &str, ranges: &mut Vec<SkippableRange>)
         }
 
         let mut pending: Option<usize> = None;
+        let mut quote_ends = QuoteRangeEnds::default();
         for (idx, _) in text.match_indices(token) {
-            if !is_quote_candidate(text, idx, token, ranges) {
+            if !is_quote_candidate(text, idx, token, ranges, &mut quote_ends) {
                 continue;
             }
 
             if let Some(opener) = pending
-                && quote_candidates_should_pair(text, opener, idx, token, ranges)
+                && quote_candidates_should_pair(text, opener, idx, token, ranges, &mut quote_ends)
             {
                 let end = idx + token.len();
                 ranges.push(SkippableRange::new_quote(opener, end, pair));
@@ -467,13 +499,14 @@ fn closer_opens_next_sentence(
 /// the paragraph every call.
 #[derive(Default)]
 pub(crate) struct OrphanCloserPositions {
-    token: Option<&'static str>,
-    positions: Vec<usize>,
+    /// The tokens seen so far, in the first `len` entries. The rest keep their allocations for the next paragraph.
+    by_token: Vec<(&'static str, Vec<usize>)>,
+    len: usize,
 }
 
 impl OrphanCloserPositions {
     pub(crate) fn reset(&mut self) {
-        self.token = None;
+        self.len = 0;
     }
 
     /// Returns `(before, total)`, where
@@ -486,36 +519,60 @@ impl OrphanCloserPositions {
         boundary: usize,
         ranges: &[SkippableRange],
     ) -> (usize, usize) {
-        if self.token != Some(token) {
-            self.positions.clear();
+        let seen = self.by_token[..self.len]
+            .iter()
+            .position(|&(seen, _)| seen == token);
 
-            self.positions.extend(
-                paragraph
-                    .match_indices(token)
-                    .map(|(idx, _)| idx)
-                    .filter(|&idx| is_quote_candidate(paragraph, idx, token, ranges)),
-            );
+        let slot = seen.unwrap_or_else(|| self.add_token(paragraph, token, ranges));
+        let positions = &self.by_token[slot].1;
+        let before = positions.partition_point(|&p| p < boundary);
+        (before, positions.len())
+    }
 
-            self.token = Some(token);
+    /// Record the positions of `token` in the next entry, and return its index.
+    fn add_token(
+        &mut self,
+        paragraph: &str,
+        token: &'static str,
+        ranges: &[SkippableRange],
+    ) -> usize {
+        let slot = self.len;
+        self.len += 1;
+        if slot == self.by_token.len() {
+            self.by_token.push((token, Vec::new()));
         }
 
-        let before = self.positions.partition_point(|&p| p < boundary);
-        (before, self.positions.len())
+        let (slot_token, positions) = &mut self.by_token[slot];
+        *slot_token = token;
+        positions.clear();
+
+        let mut quote_ends = QuoteRangeEnds::default();
+        positions.extend(
+            paragraph
+                .match_indices(token)
+                .map(|(idx, _)| idx)
+                .filter(|&idx| is_quote_candidate(paragraph, idx, token, ranges, &mut quote_ends)),
+        );
+
+        slot
     }
 }
 
 /// True when some skippable range starts exactly at `boundary`.
 fn range_starts_at(ranges: &[SkippableRange], boundary: usize, region: NonListRegion) -> bool {
-    // Binary search when the list is large
+    // Linear scan when small
     if !region.binary_search {
         return ranges.iter().any(|r| r.start == boundary);
     }
 
-    // Linear scan when small
-    let non_list = &ranges[..region.len];
-    let idx = non_list.partition_point(|r| r.start < boundary);
-    non_list.get(idx).is_some_and(|r| r.start == boundary)
-        || ranges[region.len..].iter().any(|r| r.start == boundary)
+    // Binary search when the list is large
+    let (non_list, list) = ranges.split_at(region.len);
+    let starts_in = |sorted: &[SkippableRange]| {
+        let idx = sorted.partition_point(|r| r.start < boundary);
+        sorted.get(idx).is_some_and(|r| r.start == boundary)
+    };
+
+    starts_in(non_list) || starts_in(list)
 }
 
 /// True if `boundary` lies just before this quote's closing mark.
@@ -605,4 +662,48 @@ pub(crate) fn extend_past_orphan_closer<L: Language + ?Sized>(
     }
 
     boundary
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quote_range_ends_give_the_same_answer_as_a_scan() {
+        let pair = &QUOTE_PAIRS[0];
+        let mut ranges = Vec::new();
+        let mut quote_ends = QuoteRangeEnds::default();
+
+        for i in 0..4 * BINARY_SEARCH_MIN_RANGES {
+            // Some ranges overlap the next ones, and every third one is not a quote.
+            let (start, end) = (10 * i, 10 * i + 5 + 7 * (i % 5));
+            ranges.push(if i % 3 == 0 {
+                SkippableRange::new(start, end, SkippableRangeType::Parentheses)
+            } else {
+                SkippableRange::new_quote(start, end, pair)
+            });
+
+            for idx in start.saturating_sub(30)..end + 5 {
+                let expected = ranges
+                    .iter()
+                    .any(|r| r.is_quote() && r.start <= idx && idx < r.end);
+                assert_eq!(quote_ends.covers(&ranges, idx), expected, "at {idx}");
+            }
+        }
+    }
+
+    #[test]
+    fn orphan_closer_positions_keep_each_token() {
+        let text = "One.' Two.` Three.' Four.";
+        let mut cache = OrphanCloserPositions::default();
+
+        for _ in 0..2 {
+            assert_eq!(cache.before_and_total(text, "'", 10, &[]), (1, 2));
+            assert_eq!(cache.before_and_total(text, "`", 10, &[]), (0, 1));
+            assert_eq!(cache.before_and_total(text, "'", 4, &[]), (0, 2));
+        }
+
+        cache.reset();
+        assert_eq!(cache.before_and_total("Five.` Six.", "`", 6, &[]), (1, 1));
+    }
 }
