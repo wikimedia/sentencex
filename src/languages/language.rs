@@ -39,7 +39,7 @@ static DEFAULT_SENTENCE_BREAK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 // Matches a lowercase letter or digit, optionally preceded by non-word characters
 // (e.g. a space or punctuation). Used by languages that extend the base continuation
 // check with their own month lists.
-static CONTINUE_AFTER_NONWORD_REGEX: LazyLock<Regex> =
+pub(crate) static CONTINUE_AFTER_NONWORD_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\W*[0-9a-z]").unwrap());
 
 // Ellipsis continuation: treat a multi-char terminator run as mid-sentence when the follow-up is
