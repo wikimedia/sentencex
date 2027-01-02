@@ -1213,3 +1213,13 @@ Done. ' Next one.
 Done. '
 Next one.
 ===
+The talk was given by D.Phil. Candidate Jane Roe. It ran long.
+---
+The talk was given by D.Phil. Candidate Jane Roe.
+It ran long.
+===
+She completed her D.Phil. The thesis was on Sanskrit grammar.
+---
+She completed her D.Phil.
+The thesis was on Sanskrit grammar.
+===

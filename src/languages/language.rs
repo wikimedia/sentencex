@@ -1092,7 +1092,8 @@ pub trait Language {
         next_word_approx: &str,
     ) -> bool {
         let suppress = self.is_name_initial_for(head, last_word, next_word_approx)
-            || self.is_abbreviation_for(last_word, ".");
+            || self.is_abbreviation_for(last_word, ".")
+            || self.is_multi_dot_abbreviation(head, last_word.len());
 
         let marker = classify_trailing_marker(head, self.get_trailing_markers());
         if !suppress && marker.is_none() {

@@ -205,3 +205,13 @@ Am 14. **Danach** ist Ruhe.
 Am 14.
 **Danach** ist Ruhe.
 ===
+Leiter ist Dipl.-Ing. Hans Müller aus Wien. Er begann 2010.
+---
+Leiter ist Dipl.-Ing. Hans Müller aus Wien.
+Er begann 2010.
+===
+Es sprach Univ.-Prof. Maria Huber. Danach gab es Fragen.
+---
+Es sprach Univ.-Prof. Maria Huber.
+Danach gab es Fragen.
+===
