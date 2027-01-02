@@ -76,7 +76,7 @@ echo "  updated $CSPROJ"
 
 # Regenerate Cargo.lock
 echo "Running cargo update --workspace..."
-(cd "$ROOT" && cargo update --workspace --quiet 2>&1 | grep -v "^$" || true)
+(cd "$ROOT" && cargo update --workspace --quiet)
 
 echo "Done. Verify changes with: git diff"
 echo "Remember to update CHANGELOG.md before committing."
